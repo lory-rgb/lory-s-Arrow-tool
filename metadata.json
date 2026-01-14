@@ -1,0 +1,5 @@
+{
+  "name": "GridPath Artist",
+  "description": "Convert color-block images into stylized grid-based maze paths with customizable thickness, arrows, and vector export.",
+  "requestFramePermissions": []
+}
