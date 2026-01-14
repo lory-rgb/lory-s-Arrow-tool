@@ -1,5 +1,5 @@
 
-import { GridCell, GridState, Direction, Connections } from '../types';
+import { GridCell, GridState, Direction } from '../types';
 
 /**
  * Converts HEX to RGBA string for consistency
@@ -9,7 +9,7 @@ export const rgbToHex = (r: number, g: number, b: number): string => {
 };
 
 /**
- * Samples an image into a GridState
+ * Samples an image into a GridState using Nearest Neighbor
  */
 export const sampleImageToGrid = (
   img: HTMLImageElement,
@@ -24,7 +24,6 @@ export const sampleImageToGrid = (
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('Could not get canvas context');
 
-  // Use nearest-neighbor to avoid blur
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(img, 0, 0, gridX, gridY);
 
@@ -40,7 +39,6 @@ export const sampleImageToGrid = (
       const b = imageData[idx + 2];
       const a = imageData[idx + 3];
 
-      // If transparent, treat as "empty" or background
       const color = a < 128 ? 'TRANSPARENT' : rgbToHex(r, g, b);
 
       row.push({
@@ -62,20 +60,20 @@ export const sampleImageToGrid = (
  */
 export const detectBlobs = (grid: GridState): number[][] => {
   const visited = Array.from({ length: grid.height }, () => Array(grid.width).fill(false));
-  const groups: { x: number, y: number }[][] = [];
+  const groups: number[][] = [];
 
   for (let y = 0; y < grid.height; y++) {
     for (let x = 0; x < grid.width; x++) {
       const cell = grid.cells[y][x];
       if (!visited[y][x] && cell.color !== 'TRANSPARENT') {
-        const group: { x: number, y: number }[] = [];
+        const group: number[] = [];
         const queue: [number, number][] = [[x, y]];
         const color = cell.color;
         visited[y][x] = true;
 
         while (queue.length > 0) {
           const [currX, currY] = queue.shift()!;
-          group.push({ x: currX, y: currY });
+          group.push(currY * grid.width + currX);
 
           const neighbors = [
             [currX, currY - 1], [currX, currY + 1],
@@ -98,7 +96,7 @@ export const detectBlobs = (grid: GridState): number[][] => {
       }
     }
   }
-  return groups.map(g => g.map(p => p.y * grid.width + p.x));
+  return groups;
 };
 
 /**
@@ -119,7 +117,6 @@ export const generateMazeForGroup = (
 
   if (indices.length === 0) return;
 
-  // Start at a random cell
   const startIdx = indices[Math.floor(Math.random() * indices.length)];
   stack.push(startIdx);
   visited.add(startIdx);
@@ -129,14 +126,13 @@ export const generateMazeForGroup = (
     const { x, y } = getPos(currentIdx);
 
     const neighbors = [
-      { dir: 'n' as Direction, nx: x, ny: y - 1 },
-      { dir: 's' as Direction, nx: x, ny: y + 1 },
-      { dir: 'e' as Direction, nx: x, ny: y + 2 }, // Error: should be +1
-      { dir: 'w' as Direction, nx: x, ny: y - 2 }  // Error: should be -1
+      { dir: 'n' as Direction, dx: 0, dy: -1 },
+      { dir: 's' as Direction, dx: 0, dy: 1 },
+      { dir: 'e' as Direction, dx: 1, dy: 0 },
+      { dir: 'w' as Direction, dx: -1, dy: 0 }
     ].filter(n => {
-      // Corrected logic
-      const nx = n.dir === 'n' || n.dir === 's' ? x : (n.dir === 'e' ? x + 1 : x - 1);
-      const ny = n.dir === 'e' || n.dir === 'w' ? y : (n.dir === 'n' ? y - 1 : y + 1);
+      const nx = x + n.dx;
+      const ny = y + n.dy;
       const idx = getIdx(nx, ny);
       return (
         nx >= 0 && nx < grid.width &&
@@ -148,11 +144,10 @@ export const generateMazeForGroup = (
 
     if (neighbors.length > 0) {
       const next = neighbors[Math.floor(Math.random() * neighbors.length)];
-      const nx = next.dir === 'n' || next.dir === 's' ? x : (next.dir === 'e' ? x + 1 : x - 1);
-      const ny = next.dir === 'e' || next.dir === 'w' ? y : (next.dir === 'n' ? y - 1 : y + 1);
+      const nx = x + next.dx;
+      const ny = y + next.dy;
       const nextIdx = getIdx(nx, ny);
 
-      // Connect
       if (Math.random() > breakFactor) {
         grid.cells[y][x].connections[next.dir] = true;
         const oppDir: Direction = next.dir === 'n' ? 's' : next.dir === 's' ? 'n' : next.dir === 'e' ? 'w' : 'e';
@@ -166,7 +161,6 @@ export const generateMazeForGroup = (
     }
   }
 
-  // Path Cleaning: remove segments with length < 3
   cleanShortPaths(grid, indices);
 };
 
@@ -186,15 +180,15 @@ const cleanShortPaths = (grid: GridState, indices: number[]) => {
       const cell = grid.cells[y][x];
 
       const neighbors = [
-        { dir: 'n' as Direction, nx: x, ny: y - 1 },
-        { dir: 's' as Direction, nx: x, ny: y + 1 },
-        { dir: 'e' as Direction, nx: x, ny: y + 1 },
-        { dir: 'w' as Direction, nx: x, ny: y - 1 }
+        { dir: 'n' as Direction, dx: 0, dy: -1 },
+        { dir: 's' as Direction, dx: 0, dy: 1 },
+        { dir: 'e' as Direction, dx: 1, dy: 0 },
+        { dir: 'w' as Direction, dx: -1, dy: 0 }
       ];
 
       for (const n of neighbors) {
-        const nx = n.dir === 'n' || n.dir === 's' ? x : (n.dir === 'e' ? x + 1 : x - 1);
-        const ny = n.dir === 'e' || n.dir === 'w' ? y : (n.dir === 'n' ? y - 1 : y + 1);
+        const nx = x + n.dx;
+        const ny = y + n.dy;
         const nIdx = ny * grid.width + nx;
         if (cell.connections[n.dir] && !visited.has(nIdx)) {
           visited.add(nIdx);
